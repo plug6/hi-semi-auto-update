@@ -104,7 +104,7 @@ if ($LASTEXITCODE -ne 0) {
 $workerName = "HI-production-worker-1"
 $workerScript = "src/workers/sapProductionUploadWorker.js"
 
-Write-Host "[5/5]Restarting SAP Production Upload Worker...`n" -ForegroundColor Yellow
+Write-Host "[5/5] Restarting SAP Production Upload Worker...`n" -ForegroundColor Yellow
 
 pm2 describe $workerName | Out-Null
 
