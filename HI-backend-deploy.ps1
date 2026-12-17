@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 $oldDir = Get-Location
 # ---------- Backend ----------
 
-Write-Host "[1/4] Updating Backend repo..." -ForegroundColor Yellow
+Write-Host "[1/5] Updating Backend repo..." -ForegroundColor Yellow
 
 # Go to project folder
 Set-Location "C:\apps\insight\backend"
@@ -13,14 +13,14 @@ Get-Location
 # Pull latest code
 git pull origin main
 
-Write-Host "[2/4] Installing Backend dependencies...`n" -ForegroundColor Yellow
+Write-Host "[2/5] Installing Backend dependencies...`n" -ForegroundColor Yellow
 # Install/update deps
 npm i
 
 # ---------- Database ----------
 
 Write-Host ""
-Write-Host "[3/4] Database setup options:" -ForegroundColor Cyan
+Write-Host "[3/5] Database setup options:" -ForegroundColor Cyan
 Write-Host "  1) Skip DB changes"
 Write-Host "  2) Run DB update (migrations + seed)"
 Write-Host "  3) Fresh DB install (baseline + seed)"
@@ -88,7 +88,7 @@ switch ($dbChoice) {
 
 # ---------- Restart Backend ----------
 
-Write-Host "[4/4] Restarting Backend with PM2...`n" -ForegroundColor Yellow
+Write-Host "[4/5] Restarting Backend with PM2...`n" -ForegroundColor Yellow
 # Restart with PM2
 pm2 restart "HI-api"
 
@@ -96,29 +96,51 @@ pm2 restart "HI-api"
 #     pm2 start src/index.js --name "HI-api"
 # }
 
-# ---------- Health Check ----------
-# Optional Checking Responce
-$targetUrl = "http://localhost:4000"
-$response = Invoke-WebRequest $targetUrl -UseBasicParsing -ErrorAction SilentlyContinue
-
-Write-Host "Request Check at $targetUrl"
-$chars = "/-\|"
-for ($i = 0; $i -lt 10; $i++) {
-    $c = $chars[$i % $chars.Length]
-    Write-Host "`b$c" -NoNewline
-    Start-Sleep -Milliseconds 200
+if ($LASTEXITCODE -ne 0) {
+    throw "HI-api restart failed."
 }
 
-Write-Host "`b "   # clear spinner
+# ---------- SAP Write Worker ----------
+$workerName = "HI-production-worker-1"
+$workerScript = "src/workers/sapProductionUploadWorker.js"
 
-if ($?) {
+Write-Host "[5/5]Restarting SAP Production Upload Worker...`n" -ForegroundColor Yellow
+
+pm2 describe $workerName | Out-Null
+
+if ($LASTEXITCODE -eq 0) {
+    pm2 restart $workerName
+}
+else {
+    pm2 start $workerScript --name $workerName
+}
+
+if ($LASTEXITCODE -ne 0) {
+    throw "SAP Production Upload Worker failed to start."
+}
+
+# Save PM2 process list
+pm2 save
+pm2 status
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to save PM2 process list."
+}
+
+# ---------- Health Check ----------
+$targetUrl = "http://localhost:4000"
+
+Write-Host "Checking Backend at $targetUrl..." -ForegroundColor Yellow
+
+try {
+    $response = Invoke-WebRequest $targetUrl -UseBasicParsing -TimeoutSec 10
+
     Write-Host "StatusCode: $($response.StatusCode)" -ForegroundColor Green
     Write-Host "StatusDescription: $($response.StatusDescription)" -ForegroundColor Green
     Write-Host ">>> Backend deployed successfully.`n" -ForegroundColor Green
 }
-else {
-    Write-Host "Error: $($error[0].Exception.Message)" -ForegroundColor Red
-    Write-Host ">>> Backend deployment failed.`n" -ForegroundColor Red
+catch {
+    Write-Host "Health check failed: $($_.Exception.Message)" -ForegroundColor Red
+    throw "Backend deployment health check failed."
 }
 
 Set-Location $oldDir
